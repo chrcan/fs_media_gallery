@@ -12,20 +12,24 @@ A FAL based media gallery for TYPO3. Show your assets from your local or remote 
 
 ## Requirements
 
-- TYPO3 11 LTS
+- TYPO3 13.4 LTS
 
 ## Quick install notes
 
-- Install extension through Extension Manager or composer `composer require minifranske/fs-media-gallery`
-- Include Static Template "Media Galley (fs_media_gallery)"
-- Create a StoragePage and set "Contains Plugin" to "Media Galleries"
-- Go to file module and open the folder you want to turn into a album
-  - Click on the "Create new album..." in context menu or top toolbar
+- Install the extension via Extension Manager or Composer `composer require minifranske/fs-media-gallery:^5.0`
+- Add the static template "Media Gallery" (optionally also "Media Gallery Theme 'Bootstrap3'")
+- Create a folder page for your albums and set "Contains Plugin" to "MediaGalleries"
+- Go to the file module and open the folder you want to turn into an album
+  - Click on "Turn into album" in the context menu or in the top toolbar
   - Save your new album
-- Insert plugin on page and select "Media Gallery" as plugin type
-- Adjust the "Display mode" to the preferred gallery
-- Set the "Record Storage Page" to the "StoragePage" you just created
-- Open FE and admire your album :)
+- Add one of the Media Gallery content elements to a page: "Nested List", "Flat List", "Show Album",
+  "Show Album By Config" or "Random media asset"
+- In the plugin settings, set the "Record Storage Page" to the folder with your albums
+- Open the frontend and admire your album :)
+
+## Upgrading from an older version
+
+Run the upgrade wizard 'Migrate "MiniFranske FsMediaGallery" plugins to content elements' in the Install Tool.
 
 ## Known issues
 
@@ -33,10 +37,9 @@ A FAL based media gallery for TYPO3. Show your assets from your local or remote 
 
   - This is because fs_media_gallery enables manual sorting of sys_file_collections this is something we need to make the albums manageable.
 
-- I inserted a "Media Gallery" plugin but I see no images in FE
+- I inserted a Media Gallery content element but I see no images in FE
 
   - Did you set the "Record Storage Page" of the plugin to the "StoragePage" with your albums?
-  - Did you set the "Display mode" in the plugin?
 
 - The images shown in the lightbox don't have the max size but are resized to max 1400px \* 1400px
   - These limits are set in the typoscript template of the extension and are there to prevent that to big images are used in FE. These max values can be overruled by setting your own values in your typoscript template.
