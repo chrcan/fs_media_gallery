@@ -25,6 +25,7 @@
 		"GPL-2.0+"
 	],
 	"require": {
+		"php": "^8.2",
 		"ext-mbstring": "*",
 		"typo3/cms-core": "^14.0",
 		"georgringer/numbered-pagination": "^2.2"
@@ -36,7 +37,7 @@
 	},
 	"extra": {
 		"branch-alias": {
-			"dev-master": "7.0.x-dev"
+			"dev-main": "7.3.x-dev"
 		},
 		"typo3/cms": {
 			"extension-key": "fs_media_gallery"

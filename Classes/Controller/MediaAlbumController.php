@@ -41,17 +41,14 @@ use MiniFranske\FsMediaGallery\Domain\Repository\MediaAlbumRepository;
 use MiniFranske\FsMediaGallery\Pagination\ExtendedArrayPaginator;
 use MiniFranske\FsMediaGallery\Utility\TypoScriptUtility;
 use Psr\Http\Message\ResponseInterface;
-use TYPO3\CMS\Core\Http\ImmediateResponseException;
+use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Pagination\ArrayPaginator;
 use TYPO3\CMS\Core\Pagination\SimplePagination;
-use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
-// Korrektur für TYPO3 v14: Annotation → Attribute Namespace
 use TYPO3\CMS\Extbase\Attribute as Extbase;
 use TYPO3\CMS\Extbase\Configuration\ConfigurationManagerInterface;
 use TYPO3\CMS\Extbase\Http\ForwardResponse;
 use TYPO3\CMS\Extbase\Mvc\Controller\ActionController;
-use TYPO3\CMS\Extbase\Mvc\Controller\Arguments;
 use TYPO3\CMS\Extbase\Utility\LocalizationUtility;
 use TYPO3\CMS\Frontend\Controller\ErrorController;
 
@@ -60,34 +57,30 @@ use TYPO3\CMS\Frontend\Controller\ErrorController;
  */
 class MediaAlbumController extends ActionController
 {
-    protected MediaAlbumRepository $mediaAlbumRepository;
-
-    /**
-     * Injects the Configuration Manager.
-     *
-     * @param ConfigurationManagerInterface $configurationManager Instance of the Configuration Manager
-     */
-    public function injectConfigurationManager(ConfigurationManagerInterface $configurationManager): void
-    {
-        $this->configurationManager = $configurationManager;
-    }
-
-    /**
-     * Injects the MediaAlbumRepository.
-     */
-    public function injectMediaAlbumRepository(MediaAlbumRepository $mediaAlbumRepository): void
-    {
-        $this->mediaAlbumRepository = $mediaAlbumRepository;
-    }
-
-    public function __construct()
-    {
-        $this->arguments = GeneralUtility::makeInstance(Arguments::class);
-    }
+    public function __construct(
+        protected readonly MediaAlbumRepository $mediaAlbumRepository
+    ) {}
 
     protected function initializeAction(): void
     {
-        // Settings MediaAlbumRepository
+        $frameworkSettings = $this->configurationManager->getConfiguration(
+            ConfigurationManagerInterface::CONFIGURATION_TYPE_FRAMEWORK,
+            'fsmediagallery',
+            'fsmediagallery_mediagallery'
+        );
+        $flexformSettings = $this->configurationManager->getConfiguration(
+            ConfigurationManagerInterface::CONFIGURATION_TYPE_SETTINGS
+        );
+
+        // Merge framework (TypoScript) and flexform settings
+        if (isset($frameworkSettings['settings']['overrideFlexformSettingsIfEmpty'])) {
+            $typoScriptUtility = GeneralUtility::makeInstance(TypoScriptUtility::class);
+            $this->settings = $typoScriptUtility->override($flexformSettings, $frameworkSettings);
+        } else {
+            $this->settings = $flexformSettings;
+        }
+
+        // Apply merged settings to repository
         if (!empty($this->settings['allowedAssetMimeTypes'])) {
             $this->mediaAlbumRepository->setAllowedAssetMimeTypes(GeneralUtility::trimExplode(
                 ',',
@@ -101,61 +94,27 @@ class MediaAlbumController extends ActionController
             $this->mediaAlbumRepository->setAssetsOrderDirection($this->settings['album']['assets']['orderDirection']);
         }
 
-        // Settings
-        $frameworkSettings = $this->configurationManager->getConfiguration(
-            ConfigurationManagerInterface::CONFIGURATION_TYPE_FRAMEWORK,
-            'fsmediagallery',
-            'fsmediagallery_mediagallery'
-        );
-        $flexformSettings = $this->configurationManager->getConfiguration(
-            ConfigurationManagerInterface::CONFIGURATION_TYPE_SETTINGS
-        );
-
-        // merge Framework (TypoScript) and Flexform settings
-        if (isset($frameworkSettings['settings']['overrideFlexformSettingsIfEmpty'])) {
-            $typoScriptUtility = GeneralUtility::makeInstance(TypoScriptUtility::class);
-            $mergedSettings = $typoScriptUtility->override($flexformSettings, $frameworkSettings);
-            $this->settings = $mergedSettings;
-        } else {
-            $this->settings = $flexformSettings;
-        }
-
         /*
-         * sync persistence.storagePid=settings.startingpoint and persistence.recursive=settings.recursive
+         * Sync persistence.storagePid=settings.startingpoint and persistence.recursive=settings.recursive
          */
-        // overwrite persistence.storagePid if settings.startingpoint is defined in flexform
         if (!empty($this->settings['startingpoint'])) {
             $frameworkSettings['persistence']['storagePid'] = $this->settings['startingpoint'];
-        // if settings.startingpoint is not set in flexform, use persistence.storagePid from TS
         } elseif (!empty($frameworkSettings['persistence']['storagePid'])) {
             $this->settings['startingpoint'] = $frameworkSettings['persistence']['storagePid'];
-        // startingpoint/storagePid is not set via TS nor flexforms > fallback to current pid
         } else {
-            // KORREKTUR für TYPO3 v14: $GLOBALS['TSFE'] ist deprecated → verwende TYPO3_REQUEST
-            $request = $GLOBALS['TYPO3_REQUEST'] ?? null;
-            if ($request !== null) {
-                $this->settings['startingpoint'] = $frameworkSettings['persistence']['storagePid'] =
-                    $request->getQueryParams()['id'] ?? $frameworkSettings['persistence']['storagePid'];
-            } else {
-                // Fallback für Backend-Kontext oder andere Fälle
-                $this->settings['startingpoint'] = $frameworkSettings['persistence']['storagePid'] =
-                    $frameworkSettings['persistence']['storagePid'] ?? 0;
-            }
+            $this->settings['startingpoint'] = $frameworkSettings['persistence']['storagePid'] =
+                $this->request->getQueryParams()['id'] ?? 0;
         }
 
-        // set persistence.recursive if settings.recursive is defined in flexform
         if (!empty($this->settings['recursive'])) {
             $frameworkSettings['persistence']['recursive'] = $this->settings['recursive'];
-        // if settings.recursive is not set in flexform, use persistence.recursive from TS
         } elseif (!empty($frameworkSettings['persistence']['recursive'])) {
             $this->settings['recursive'] = $frameworkSettings['persistence']['recursive'];
-        // recursive is not set via TS nor flexforms
         } else {
             $this->settings['recursive'] = $frameworkSettings['persistence']['recursive'] = 0;
         }
 
-        // TYPO3 v14: configurationManager->setConfiguration() removed (#101216)
-        // configure repository storage page IDs directly
+        // configurationManager->setConfiguration() was removed in #101216; configure repository storage PIDs directly
         $querySettings = $this->mediaAlbumRepository->createQuery()->getQuerySettings();
         $storagePid = (int)($frameworkSettings['persistence']['storagePid'] ?? 0);
         if ($storagePid > 0) {
@@ -169,14 +128,12 @@ class MediaAlbumController extends ActionController
         }
         $this->mediaAlbumRepository->setDefaultQuerySettings($querySettings);
 
-        // check some settings
         if (!isset($this->settings['list']['pagination']['itemsPerPage']) || $this->settings['list']['pagination']['itemsPerPage'] < 1) {
             $this->settings['list']['pagination']['itemsPerPage'] = 12;
         }
         if (!isset($this->settings['album']['pagination']['itemsPerPage']) || $this->settings['album']['pagination']['itemsPerPage'] < 1) {
             $this->settings['album']['pagination']['itemsPerPage'] = 12;
         }
-        // correct resizeMode 's' set in flexforms (flexforms value '' is used for inherit/definition by TS)
         if (isset($this->settings['list']['thumb']['resizeMode']) && $this->settings['list']['thumb']['resizeMode'] == 's') {
             $this->settings['list']['thumb']['resizeMode'] = '';
         }
@@ -217,7 +174,7 @@ class MediaAlbumController extends ActionController
     }
 
     /**
-     * Set album uid restrictions as defined in settings
+     * Set album uid restrictions as defined in settings.
      * By setting this in the repository also the MediaAlbum::getAlbums()
      * and MediaAlbum::getRandomAlbum() is restricted to these uids.
      */
@@ -369,8 +326,8 @@ class MediaAlbumController extends ActionController
 
     /**
      * Show single Album (defined in FlexForm/TS) Action
-     * As showAlbumAction() displays any album by the given param this function gets its value from TS/Felxform
-     * This could be merged with showAlbumAction() if there is a way to determine which switchableControllerActions is defined in Felxform.
+     * As showAlbumAction() displays any album by the given param this function gets its value from TS/Flexform.
+     * This could be merged with showAlbumAction() if there is a way to determine which switchableControllerActions is defined in Flexform.
      */
     public function showAlbumByConfigAction(): ResponseInterface
     {
@@ -386,8 +343,6 @@ class MediaAlbumController extends ActionController
      * Show single Album Action.
      *
      * @param int|null $mediaAlbum (this is not directly mapped to an object to handle 404 on our own)
-     *
-     * @return ResponseInterface
      */
     public function showAlbumAction(?int $mediaAlbum = null): ResponseInterface
     {
@@ -417,8 +372,6 @@ class MediaAlbumController extends ActionController
 
     /**
      * Show single media asset from album.
-     *
-     * @throws ImmediateResponseException
      */
     #[Extbase\IgnoreValidation('mediaAlbum')]
     public function showAssetAction(MediaAlbum $mediaAlbum, int $mediaAssetUid): ResponseInterface
@@ -470,29 +423,17 @@ class MediaAlbumController extends ActionController
 
     /**
      * Page not found wrapper.
-     *
-     * @throws ImmediateResponseException
      */
     protected function pageNotFound(string $message): ResponseInterface
     {
-        // KORREKTUR für TYPO3 v14: $GLOBALS['TSFE'] ist deprecated → verwende TYPO3_REQUEST
-        $request = $GLOBALS['TYPO3_REQUEST'] ?? null;
-
-        if ($request !== null) {
-            try {
-                $response = GeneralUtility::makeInstance(ErrorController::class)->pageNotFoundAction(
-                    $request,
-                    $message
-                );
-                throw new ImmediateResponseException($response);
-            } catch (\Throwable $e) {
-                // Falls ErrorController fehlschlägt, normale HTML-Antwort zurückgeben
-                // Optional: Logging hinzufügen wenn benötigt
-            }
+        try {
+            return GeneralUtility::makeInstance(ErrorController::class)->pageNotFoundAction(
+                $this->request,
+                $message
+            );
+        } catch (\Throwable) {
+            return $this->htmlResponse($message);
         }
-
-        // Fallback: Normale HTML-Antwort mit Fehlermeldung
-        return $this->htmlResponse($message);
     }
 
     private function getAlbumPagination(MediaAlbum $album): array
