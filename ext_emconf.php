@@ -9,7 +9,7 @@ Show your media assets from your local or remote storage as a gallery of albums.
     'author_email' => 'franssaris@gmail.com',
     'author_company' => '',
     'state' => 'stable',
-    'version' => '5.0.0',
+    'version' => '5.0.2',
     'constraints' => [
         'depends' => [
             'typo3' => '13.4.0-13.4.99',
